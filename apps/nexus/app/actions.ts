@@ -101,6 +101,7 @@ export async function assignRoleAction(formData: FormData) {
     action: 'role.grant',
     meta: { roleId, moduleScope },
   });
+  revalidatePath('/directory');
   revalidatePath('/nexus/directory');
   revalidatePath('/nexus/admin/roles');
   return;
