@@ -19,7 +19,6 @@ import {
   type RoleAssignmentRow,
 } from '../../lib/roles';
 import { assignRoleAction, suspendUserAction } from '../actions';
-import { revokeRoleAction } from './actions';
 import { DirectoryPagination } from './DirectoryPagination';
 import { DirectorySearch } from './DirectorySearch';
 
@@ -62,19 +61,30 @@ export default async function DirectoryPage({
   const profiles = sanitizeDirectoryRows(rawProfiles ?? [], isAdmin);
   let roles: { id: string; key: string; name: string }[] = [];
   let assignmentsByUser = new Map<string, FormattedRoleAssignment[]>();
+  let rolesError: unknown = null;
+  let assignmentsError: unknown = null;
 
-  if (isAdmin) {
-    const { data: roleRows } = await supabase.from('roles').select('id, key, name').order('name');
+  if (isAdmin && !error) {
+    const { data: roleRows, error: roleErr } = await supabase
+      .from('roles')
+      .select('id, key, name')
+      .order('name');
+    rolesError = roleErr;
     roles = roleRows ?? [];
     const profileIds = profiles.map((p) => p.id);
-    if (profileIds.length > 0) {
-      const { data: assignmentRows } = await supabase
+    if (!rolesError && profileIds.length > 0) {
+      const { data: assignmentRows, error: assignmentErr } = await supabase
         .from('user_roles')
         .select('id, user_id, module_scope, org_unit_id, roles(key, name), org_units(name)')
         .in('user_id', profileIds);
-      assignmentsByUser = groupAssignmentsByUser((assignmentRows ?? []) as RoleAssignmentRow[]);
+      assignmentsError = assignmentErr;
+      if (!assignmentsError) {
+        assignmentsByUser = groupAssignmentsByUser((assignmentRows ?? []) as RoleAssignmentRow[]);
+      }
     }
   }
+
+  const hasError = Boolean(error || rolesError || assignmentsError);
 
   return (
     <ModuleChrome
@@ -86,7 +96,7 @@ export default async function DirectoryPage({
     >
       <h1 className="mb-4 text-3xl font-extrabold">User directory</h1>
       <DirectorySearch initialQuery={query} isAdmin={isAdmin} />
-      {error ? (
+      {hasError ? (
         <EmptyState title="Unable to load directory" description="Please try again in a moment." />
       ) : profiles.length === 0 ? (
         <EmptyState
@@ -119,21 +129,9 @@ export default async function DirectoryPage({
                         <div className="flex flex-wrap items-center gap-2">
                           {userAssignments.length > 0 ? (
                             userAssignments.map((assignment) => (
-                              <div key={assignment.id} className="inline-flex items-center gap-1">
-                                <Badge>{assignment.roleName} · {assignment.scopeLabel}</Badge>
-                                <form action={revokeRoleAction}>
-                                  <input type="hidden" name="userRoleId" value={assignment.id} />
-                                  <Button
-                                    type="submit"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-6 px-2 text-xs"
-                                    aria-label={`Revoke ${assignment.roleName} (${assignment.scopeLabel}) for ${p.display_name || p.email || 'user'}`}
-                                  >
-                                    Revoke
-                                  </Button>
-                                </form>
-                              </div>
+                              <Badge key={assignment.id}>
+                                {assignment.roleName} · {assignment.scopeLabel}
+                              </Badge>
                             ))
                           ) : (
                             <p className="text-xs text-mut">No roles assigned</p>
