@@ -99,7 +99,7 @@ export function LoginForms({ feedback }: { feedback: AuthFeedback | null }) {
           </Button>
         </form>
       </Card>
-      <Card>
+      <Card id="forgot-password">
         <h2 className="mb-3 font-bold">Forgot password</h2>
         <FlowAlert feedback={feedback} flow="reset" id="reset-alert" />
         <form action={resetPasswordAction} noValidate className="flex gap-2">
