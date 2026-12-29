@@ -124,4 +124,5 @@ Shell mounts the shared toaster and listens for offline → online connection to
 - [Architecture](/handbook/architecture)
 - [MFE boundaries](/handbook/boundaries)
 - [Feature backlog map](/handbook/backlog)
+- [Incremental data update and pagination contract](./incremental-pagination-contract.md)
 - Sibling modules: [Nexus](/handbook/module-nexus), [Flow](/handbook/module-flow), [Connect](/handbook/module-connect)
