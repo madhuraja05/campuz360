@@ -1,11 +1,16 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
 import { createClient, getUser, getUserPermissions, userHasPermission } from '@campuz360/auth/server';
 import { campusFail, campusOk } from '@campuz360/ui';
 import { canManageEvent } from '../lib/event-auth';
 import { ACTIVE_REGISTRATION_STATUSES, eventRegisteredCount } from '../lib/event-display';
 import { parsePulseEventInput } from '../lib/event-validation';
+
+const cancelRegistrationSchema = z.object({
+  eventId: z.string().uuid(),
+});
 
 export async function createEventAction(formData: FormData) {
   const user = await getUser();
@@ -100,14 +105,40 @@ export async function registerAction(formData: FormData) {
 export async function cancelRegistrationAction(formData: FormData) {
   const user = await getUser();
   if (!user) return campusFail('Sign in required');
+  const parsed = cancelRegistrationSchema.safeParse({
+    eventId: formData.get('eventId'),
+  });
+  if (!parsed.success) {
+    return campusFail('Could not cancel registration', 'Invalid event.');
+  }
+  const { eventId } = parsed.data;
   const supabase = await createClient();
-  const { error } = await supabase
-    .from('pulse_registrations')
-    .update({ status: 'cancelled' })
-    .eq('event_id', String(formData.get('eventId')))
-    .eq('user_id', user.id);
-  if (error) return campusFail('Could not cancel registration');
+  const { data, error } = await supabase.rpc('pulse_cancel_registration', {
+    p_event_id: eventId,
+  });
+  if (error) {
+    if (error.code === '42501') {
+      return campusFail('Not allowed', 'You do not have permission to cancel this registration.');
+    }
+    if (error.code === 'P0002') {
+      return campusFail('Registration not found', 'You are not registered for this event.');
+    }
+    if (error.code === 'P0001') {
+      return campusFail('Cannot cancel registration', 'Attended registrations cannot be cancelled.');
+    }
+    return campusFail('Could not cancel registration', 'Please try again in a moment.');
+  }
   revalidatePath('/pulse');
+  revalidatePath(`/pulse/events/${eventId}`);
+  const alreadyCancelled = Boolean(
+    data && typeof data === 'object' && 'cancelled' in data && data.cancelled === false,
+  );
+  if (alreadyCancelled) {
+    return campusOk('Registration already cancelled', {
+      tone: 'info',
+      description: 'No further changes were needed.',
+    });
+  }
   return campusOk('Registration cancelled', {
     tone: 'info',
     description: 'Your registration has been cancelled successfully. Re-registration is not allowed for this event.',
