@@ -19,6 +19,7 @@ import {
 } from '@campuz360/ui';
 import { CreateEventDrawer } from '../components/CreateEventDrawer';
 import { PulseEventBoard, type PulseEventRow } from '../components/PulseEventBoard';
+import { ACTIVE_REGISTRATION_STATUSES } from '../lib/event-display';
 import { loadCampusInboxPreview } from '../lib/inbox-preview';
 import { PULSE_NAV } from '../lib/nav';
 
@@ -42,6 +43,7 @@ export default async function PulseHome({
   let query = supabase
     .from('pulse_events')
     .select('*, pulse_registrations(count)', { count: 'exact' })
+    .in('pulse_registrations.status', ACTIVE_REGISTRATION_STATUSES)
     .order(sort, { ascending: dir === 'asc' })
     .range(from, to);
   if (q) query = query.or(`title.ilike.%${q}%,description.ilike.%${q}%`);

@@ -76,7 +76,11 @@ export default async function EventDetail({ params }: { params: Promise<{ id: st
             <CampusToastForm
               action={cancelRegistrationAction}
               loading="Cancelling registration..."
-              success={{ title: 'Registration cancelled', description: 'You can register again if seats remain.', tone: 'info' }}
+              success={{
+                title: 'Registration cancelled',
+                description: 'Your registration has been cancelled successfully. Re-registration is not allowed for this event.',
+                tone: 'info',
+              }}
               error={{ title: 'Could not cancel registration', description: 'Please try again in a moment.' }}
             >
               <input type="hidden" name="eventId" value={id} />

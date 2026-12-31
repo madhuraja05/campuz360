@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Button, CampusToastForm, DataTable, EmptyState, type SortDir } from '@campuz360/ui';
 import { registerAction } from '../app/actions';
+import { eventRegisteredCount } from '../lib/event-display';
 import { EventCard, type PulseEventCardData } from './EventCard';
 import { EventSeatCell, EventStatusCell, EventTitleCell, EventWhenCell } from './EventTableCells';
 
@@ -25,7 +26,7 @@ export const PulseEventBoard = ({ events, view, sort, dir, sortHref }: PulseEven
     return (
       <div className="space-y-3">
         {events.map((event) => {
-          const registered = event.pulse_registrations?.[0]?.count ?? 0;
+          const registered = eventRegisteredCount(event);
           return (
             <EventCard
               key={event.id}
@@ -51,7 +52,7 @@ export const PulseEventBoard = ({ events, view, sort, dir, sortHref }: PulseEven
         { id: 'actions', header: 'Actions' },
       ]}
       rows={events.map((event) => {
-        const registered = event.pulse_registrations?.[0]?.count ?? 0;
+        const registered = eventRegisteredCount(event);
         return {
           id: event.id,
           cells: {
