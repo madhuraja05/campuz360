@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { createClient, getUser, getUserPermissions, userHasPermission } from '@campuz360/auth/server';
 import { campusFail, campusOk } from '@campuz360/ui';
 import { canManageEvent } from '../lib/event-auth';
-import { ACTIVE_REGISTRATION_STATUSES, eventRegisteredCount } from '../lib/event-display';
+import { fetchRegisteredCounts } from '../lib/event-counts';
 import { parsePulseEventInput } from '../lib/event-validation';
 
 const cancelRegistrationSchema = z.object({
@@ -46,12 +46,13 @@ export async function registerAction(formData: FormData) {
   const supabase = await createClient();
   const { data: event } = await supabase
     .from('pulse_events')
-    .select('*, pulse_registrations(count)')
+    .select('id, title, capacity')
     .eq('id', eventId)
-    .in('pulse_registrations.status', ACTIVE_REGISTRATION_STATUSES)
     .single();
   if (!event) return campusFail('Event not found');
-  const count = eventRegisteredCount(event);
+  const countResult = await fetchRegisteredCounts(supabase, [eventId]);
+  if (!countResult.ok) return campusFail('Could not register', 'Please try again in a moment.');
+  const count = countResult.counts.get(eventId) ?? 0;
   const status = count >= (event.capacity ?? 0) ? 'waitlisted' : 'registered';
   const { data: registration, error } = await supabase
     .from('pulse_registrations')

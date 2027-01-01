@@ -121,7 +121,9 @@ describe('registerAction', () => {
   });
 
   function setupRegisterSupabase({
-    event = { title: 'Robotics Workshop', capacity: 10, pulse_registrations: [{ count: 1 }] },
+    event = { id: '11111111-1111-4111-8111-111111111111', title: 'Robotics Workshop', capacity: 10 },
+    registeredCount = 1,
+    countError = null as unknown,
     upsertResult = { data: { id: 'reg-1' }, error: null } as { data: { id: string } | null; error: { code: string } | null },
     existingReg = { status: 'registered' } as { status: string } | null,
   } = {}) {
@@ -132,20 +134,28 @@ describe('registerAction', () => {
     const selectExistingMock = vi.fn(() => ({
       eq: vi.fn(() => ({ eq: vi.fn(() => ({ maybeSingle: existingMaybeSingleMock })) })),
     }));
-    const inMock = vi.fn(() => ({ single: vi.fn().mockResolvedValue({ data: event }) }));
-    const rpcMock = vi.fn().mockResolvedValue({ error: null });
+    const rpcMock = vi.fn((fn: string) => {
+      if (fn === 'pulse_registered_counts') {
+        return Promise.resolve(
+          countError
+            ? { data: null, error: countError }
+            : { data: [{ event_id: event.id, registered_count: registeredCount }], error: null },
+        );
+      }
+      return Promise.resolve({ error: null });
+    });
     const fromMock = vi.fn((table: string) => {
       if (table === 'pulse_events') {
         return {
           select: vi.fn(() => ({
-            eq: vi.fn(() => ({ in: inMock })),
+            eq: vi.fn(() => ({ single: vi.fn().mockResolvedValue({ data: event }) })),
           })),
         };
       }
       return { upsert: upsertMock, select: selectExistingMock };
     });
     createClientMock.mockResolvedValue({ from: fromMock, rpc: rpcMock });
-    return { upsertMock, rpcMock, inMock };
+    return { upsertMock, rpcMock };
   }
 
   it('returns Already registered on duplicate upsert without overwriting or notifying', async () => {
@@ -164,7 +174,7 @@ describe('registerAction', () => {
       { event_id: '11111111-1111-4111-8111-111111111111', user_id: 'user-1', status: 'registered' },
       { onConflict: 'event_id,user_id', ignoreDuplicates: true },
     );
-    expect(rpcMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalledWith('create_notification', expect.anything());
   });
 
   it('returns Cannot re-register when previous registration was cancelled', async () => {
@@ -179,7 +189,7 @@ describe('registerAction', () => {
       title: 'Cannot re-register',
       description: 'Your previous registration was cancelled. Re-registration is not allowed for this event.',
     });
-    expect(rpcMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalledWith('create_notification', expect.anything());
   });
 
   it('returns Already registered when Postgres returns 23505', async () => {
@@ -193,30 +203,50 @@ describe('registerAction', () => {
       title: 'Already registered',
       description: 'You are already registered for this event.',
     });
-    expect(rpcMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalledWith('create_notification', expect.anything());
   });
 
-  it('registers a new attendee using only registered status in capacity count', async () => {
+  it('fails closed when server-side registered count lookup errors', async () => {
     getUserMock.mockResolvedValue({ id: 'user-1' });
-    const { rpcMock, inMock } = setupRegisterSupabase();
+    const { upsertMock, rpcMock } = setupRegisterSupabase({
+      countError: { code: 'XX000', message: 'boom' },
+    });
     const result = await registerAction(makeRegisterForm());
-    expect(inMock).toHaveBeenCalledWith('pulse_registrations.status', ['registered']);
+    expect(result).toEqual({
+      ok: false,
+      title: 'Could not register',
+      description: 'Please try again in a moment.',
+    });
+    expect(upsertMock).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalledWith('create_notification', expect.anything());
+  });
+
+  it('registers a new attendee using server-side pulse_registered_counts', async () => {
+    getUserMock.mockResolvedValue({ id: 'user-1' });
+    const { rpcMock } = setupRegisterSupabase();
+    const result = await registerAction(makeRegisterForm());
+    expect(rpcMock).toHaveBeenCalledWith('pulse_registered_counts', {
+      p_event_ids: ['11111111-1111-4111-8111-111111111111'],
+    });
     expect(result).toEqual({
       ok: true,
       title: 'You are registered',
       description: 'Robotics Workshop',
     });
-    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(rpcMock).toHaveBeenCalledWith('create_notification', expect.anything());
     expect(revalidatePathMock).toHaveBeenCalledWith('/pulse');
   });
 
-  it('waitlists when event is at capacity', async () => {
+  it('waitlists when event is at capacity according to pulse_registered_counts', async () => {
     getUserMock.mockResolvedValue({ id: 'user-1' });
-    const { upsertMock, inMock } = setupRegisterSupabase({
-      event: { title: 'Robotics Workshop', capacity: 1, pulse_registrations: [{ count: 1 }] },
+    const { upsertMock, rpcMock } = setupRegisterSupabase({
+      event: { id: '11111111-1111-4111-8111-111111111111', title: 'Robotics Workshop', capacity: 1 },
+      registeredCount: 1,
     });
     const result = await registerAction(makeRegisterForm());
-    expect(inMock).toHaveBeenCalledWith('pulse_registrations.status', ['registered']);
+    expect(rpcMock).toHaveBeenCalledWith('pulse_registered_counts', {
+      p_event_ids: ['11111111-1111-4111-8111-111111111111'],
+    });
     expect(upsertMock).toHaveBeenCalledWith(
       { event_id: '11111111-1111-4111-8111-111111111111', user_id: 'user-1', status: 'waitlisted' },
       { onConflict: 'event_id,user_id', ignoreDuplicates: true },
