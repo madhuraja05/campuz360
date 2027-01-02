@@ -27,7 +27,12 @@ export function nexusNav(
           { href: '/nexus/organisation/people', label: 'Reporting' },
         ]
       : []),
-    ...(canManageClasses ? [{ href: '/nexus/organisation/classes', label: 'Classes' }] : []),
+    ...(canManageClasses
+      ? [
+          { href: '/nexus/organisation/classes', label: 'Classes' },
+          { href: '/nexus/organisation/students', label: 'Students' },
+        ]
+      : []),
     ...(isAdmin
       ? [
           { href: '/nexus/admin/roles', label: 'Roles' },
